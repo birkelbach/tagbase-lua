@@ -42,6 +42,8 @@ tag_db_t *get_db_from_lua(lua_State *L);
 int add_cdt(lua_State *L);
 int read_tag(lua_State *L);
 int write_tag(lua_State *L);
+int db_read_tag(lua_State *L);
+int db_write_tag(lua_State *L);
 
 /* This is a conditionally compiled formatted debug macro that also prints
  * the filename and line number of the function call. */

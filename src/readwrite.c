@@ -16,8 +16,12 @@
  *  Foundation, Inc., 59 Temple Place - Suite 330, Boston, MA 02111-1307, USA.
  */
 
+
+#include <lauxlib.h>
+#include <lua.h>
 #include <stdlib.h>
 #include <common.h>
+#include <tagbase.h>
 
 /* This is just a convenience since I needs to pass multiple pieces
  * of data back from the cdt_iter callback. */
@@ -28,6 +32,53 @@ struct iter_udata {
     void *mask;
     int error;
 };
+
+
+/* This function figures out what type of data the tag is and translates
+ * buff appropriately and pushes the value onto the lua stack */
+static inline void
+_read_to_stack(lua_State *L, tag_type type, void *buff)
+{
+    switch (type) {
+        /* Each number has to be cast to the right datatype then dereferenced
+           and then cast to double for pushing into the Lua stack */
+        case TYPE_BYTE:
+            lua_pushinteger(L, (lua_Integer)*((type_byte *)buff));
+            break;
+        case TYPE_SINT:
+        case TYPE_CHAR:
+            lua_pushinteger(L, (lua_Integer)*((type_sint *)buff));
+            break;
+        case TYPE_WORD:
+        case TYPE_UINT:
+            lua_pushinteger(L, (lua_Integer)*((type_uint *)buff));
+            break;
+        case TYPE_INT:
+            lua_pushinteger(L, (lua_Integer)*((type_int *)buff));
+            break;
+        case TYPE_DWORD:
+        case TYPE_UDINT:
+            lua_pushinteger(L, (lua_Integer)*((type_udint *)buff));
+            break;
+        case TYPE_DINT:
+            lua_pushinteger(L, (lua_Integer)*((type_dint *)buff));
+            break;
+        case TYPE_REAL:
+            lua_pushnumber(L, *((type_real *)buff));
+            break;
+        case TYPE_LWORD:
+        case TYPE_ULINT:
+            lua_pushnumber(L, (lua_Integer)*((type_ulint *)buff));
+            break;
+        case TYPE_TIME:
+        case TYPE_LINT:
+            lua_pushinteger(L, (lua_Integer)*((type_lint *)buff));
+            break;
+        case TYPE_LREAL:
+            lua_pushnumber(L, *((type_lreal *)buff));
+            break;
+    }
+}
 
 
 /* Takes the Lua value at the top of the stack, converts it and places it
@@ -87,6 +138,15 @@ _write_from_stack(lua_State *L, unsigned int type, void *data, void *mask, int i
     }
 }
 
+static void
+_push_string(lua_State *L, cdt_iter_t tag, void *data) {
+    char s[tag.count+1];
+
+    memcpy(s, data, tag.count);
+    s[tag.count] = '\0';
+    lua_pushstring(L, s);
+}
+
 
 /* This function reads the variable from the top of the Lua stack
    and sends it to the opendax tag given by *tagname */
@@ -143,6 +203,89 @@ _pop_base_datatype(lua_State *L, cdt_iter_t tag, void *data, void *mask) {
         }
     }
     return 0;
+}
+
+
+/* When the dax_cdt_iter() function that refers to this function returns
+ * there should be a table at the top of the stack that represents the
+ * contents of the member given by 'member' */
+static void
+_push_base_datatype(lua_State *L, cdt_iter_t tag, void *data)
+{
+    int n, bit;
+
+    /* We have to treat Booleans differently */
+    if(tag.type == TYPE_BOOL) {
+        /* Check to see if it's an array */
+        if(tag.count > 1 ) {
+            lua_createtable(L, tag.count, 0);
+            for(n = 0; n < tag.count ; n++) {
+                bit = n + tag.bit;
+                if(((uint8_t *)data)[bit/8] & (1 << (bit % 8))) { /* If *buff bit is set */
+                    lua_pushboolean(L, 1);
+                } else {  /* If the bit in the buffer is not set */
+                    lua_pushboolean(L, 0);
+                }
+                lua_rawseti(L, -2, n + 1);
+            }
+        } else {
+            if(((uint8_t *)data)[tag.bit/8] & (1 << (tag.bit % 8))) { /* If *buff bit is set */
+                lua_pushboolean(L, 1);
+            } else {  /* If the bit in the buffer is not set */
+                lua_pushboolean(L, 0);
+            }
+        }
+    } else { /* Not a boolean */
+        /* Push the data up to the lua interpreter stack */
+        if(tag.count > 1) { /* We need to return a table */
+            if(tag.type == TYPE_CHAR) { /* Treat a CHAR array as a string */
+                _push_string(L, tag, data);
+            } else {
+                lua_createtable(L, tag.count, 0);
+                for(n = 0; n < tag.count ; n++) {
+                    _read_to_stack(L, tag.type, (uint8_t *)data + (TYPESIZE(tag.type) / 8) * n);
+                    lua_rawseti(L, -2, n + 1); /* Lua likes 1 indexed arrays */
+                }
+            }
+        } else { /* It's a single value */
+            _read_to_stack(L, tag.type, data);
+        }
+    }
+}
+
+
+static void
+_read_callback(cdt_iter_t member, void *udata) {
+    lua_State *L = ((struct iter_udata *)udata)->L;
+    unsigned char *data = ((struct iter_udata *)udata)->data;
+    tag_db_t *db = ((struct iter_udata *)udata)->db;
+    int offset, n;
+    struct iter_udata newdata;
+
+    lua_pushstring(L, member.name);
+
+    if(IS_CUSTOM(member.type)) {
+        lua_newtable(L);
+        newdata.L = L;
+        newdata.mask = NULL;
+        newdata.error = 0;
+
+        if(member.count > 1) {
+            for(n = 0;n < member.count; n++) {
+                lua_newtable(L);
+                offset = member.byte + (n * tag_type_size(db, member.type));
+                newdata.data = data + offset;
+                tag_cdt_iter(db, member.type, &newdata , _read_callback);
+                lua_rawseti(L, -2, n + 1);
+            }
+        } else {
+            newdata.data = data + member.byte;
+            tag_cdt_iter(db, member.type, &newdata, _read_callback);
+        }
+    } else {
+        _push_base_datatype(L, member, data + member.byte);
+    }
+    lua_rawset(L, -3);
 }
 
 
@@ -221,6 +364,46 @@ _write_callback(cdt_iter_t member, void *udata) {
     }
 }
 
+/* This function takes a data buffer as returned from the tag server and
+ * converts it into the proper Lua value and pushes that onto the Lua stack */
+/* This is the top level function for taking the data that is is in *data,
+ * iterating through the tag give by handle 'h' and storing that information
+ * into a Lua variable on the top of the Lua stack. */
+void
+taglua_tag_to_lua(lua_State *L, tag_db_t *db, tag_handle_t *h, void *data) {
+    cdt_iter_t tag;
+    struct iter_udata udata;
+    int offset, n;
+
+    udata.L = L;
+    udata.db = db;
+    udata.data = data;
+    udata.mask = NULL;
+    udata.error = 0;
+
+    if(IS_CUSTOM(tag_handle_type(h))) {
+        lua_newtable(L);
+
+        if(tag_handle_count(h) > 1) {
+            for(n = 0; n < tag_handle_count(h); n++) {
+                lua_newtable(L);
+                offset = n * tag_type_size(db, tag_handle_type(h));
+                udata.data = (char *)data + offset;
+                tag_cdt_iter(db, tag_handle_type(h), &udata, _read_callback);
+                lua_rawseti(L, -2, n+1);
+            }
+        } else {
+            tag_cdt_iter(db, tag_handle_type(h), &udata, _read_callback);
+        }
+    } else {
+        tag.count = tag_handle_count(h);
+        tag.type = tag_handle_type(h);
+        tag.byte = 0;
+        tag.bit = 0;
+        _push_base_datatype(L, tag, data);
+    }
+}
+
 
 /* Main function that takes the tag on the top of the given Lua stack
  * and converts it to a *data area and a *mask area that can be written
@@ -233,17 +416,17 @@ _write_callback(cdt_iter_t member, void *udata) {
  * over to the recursive write_callback() function through the
  * cdt iterator. */
 int
-taglua_lua_to_tag(lua_State *L, tag_wrap_t *tagw, void* data, void *mask) {
+taglua_lua_to_tag(lua_State *L, tag_db_t *db, tag_handle_t *h, void* data, void *mask) {
     cdt_iter_t tag;
     struct iter_udata udata;
     int n, offset;
 
-    if(IS_CUSTOM(tag_handle_type(tagw->h))) {
+    if(IS_CUSTOM(tag_handle_type(h))) {
         udata.L = L;
         udata.error = 0;
-        if(tag_handle_count(tagw->h) > 1) {
-            for(n = 0; n < tag_handle_count(tagw->h); n++) {
-                offset = n * tag_type_size(tagw->db, tag_handle_type(tagw->h));
+        if(tag_handle_count(h) > 1) {
+            for(n = 0; n < tag_handle_count(h); n++) {
+                offset = n * tag_type_size(db, tag_handle_type(h));
                 udata.data = (char *)data + offset;
                 udata.mask = (char *)mask + offset;
                 if( ! lua_istable(L, -1) ) {
@@ -257,7 +440,7 @@ taglua_lua_to_tag(lua_State *L, tag_wrap_t *tagw, void* data, void *mask) {
                         lua_pushstring(L, "Table needed to set tag");
                         return -1;
                     }
-                    tag_cdt_iter(tagw->db, tag_handle_type(tagw->h), &udata , _write_callback);
+                    tag_cdt_iter(db, tag_handle_type(h), &udata , _write_callback);
                 }
                 lua_pop(L, 1);
                 if(udata.error) {
@@ -272,15 +455,15 @@ taglua_lua_to_tag(lua_State *L, tag_wrap_t *tagw, void* data, void *mask) {
                     lua_pushstring(L, "Table needed to set Tag");
                     return -1;
                 }
-                tag_cdt_iter(tagw->db, tag_handle_type(tagw->h), &udata , _write_callback);
+                tag_cdt_iter(db, tag_handle_type(h), &udata , _write_callback);
             }
             if(udata.error) {
                 return udata.error;
             }
         }
     } else { /* Base data type */
-        tag.count = tag_handle_count(tagw->h);
-        tag.type = tag_handle_type(tagw->h);
+        tag.count = tag_handle_count(h);
+        tag.type = tag_handle_type(h);
         tag.byte = 0;
         tag.bit = 0;
         return _pop_base_datatype(L, tag, data, mask);
@@ -288,7 +471,28 @@ taglua_lua_to_tag(lua_State *L, tag_wrap_t *tagw, void* data, void *mask) {
     return 0;
 }
 
+static void
+_read_tag(lua_State *L, tag_db_t *db, tag_handle_t *h) {
+    int result;
+    void *data;
 
+    data = malloc(tag_handle_size(h));
+    if(data == NULL) {
+        luaL_error(L, "tag_read() unable to allocate data area");
+    }
+
+    result = tag_read_handle(db, h, data);
+
+    if(result) {
+        free(data);
+        luaL_error(L, "dax_read_tag() returned %d", result);
+    }
+    /* This function figures all the tag data out and pushes the right
+     * thing onto the top of the Lua stack */
+    taglua_tag_to_lua(L, db, h, data);
+
+    free(data);
+}
 
 
 int
@@ -296,7 +500,7 @@ read_tag(lua_State *L) {
     tag_wrap_t *tag_wrap;
 
     DF("Tag Read");
-    /* If we are called as tag:read(data) then the first argument should be a userdata tag wrapper */
+    /* If we are called as tag:read() then the first argument should be a userdata tag wrapper */
     if(lua_isuserdata(L, 1)) {
         tag_wrap = luaL_checkudata(L, 1, "TagBase.tag");
         /* Remove the userdata so the caller has a clean stack with the rest of the arguments*/
@@ -304,42 +508,41 @@ read_tag(lua_State *L) {
     }
     /* Other wise we should have been called as.. db:read(tagname, count) */
 
+    if(lua_gettop(L) < 1 || lua_gettop(L) > 2) {
+        luaL_error(L, "Wrong number of arguments passed to tag_read()");
+    }
+    _read_tag(L, tag_wrap->db, tag_wrap->h);
+    return 1;
+}
+
+int db_read_tag(lua_State *L) {
     return 0;
 }
 
 
-int
-write_tag(lua_State *L) {
-    tag_wrap_t *tag_wrap;
-    char q = 0;
-    int result, n;
+/* Generic tag writing logic.  Regardless of how we get called
+   this function handles taking the Lua object from the top of
+   the stack and converts it to tagbase data and writes it to
+   the tag database */
+static void
+_write_tag(lua_State *L, tag_db_t *db, tag_handle_t *h) {
     void *data, *mask;
+    int result, n;
+    char q = 0;
 
-    /* If we are called as tag:write(data) then the first argument should be a userdata tag wrapper */
-    if(lua_isuserdata(L, 1)) {
-        tag_wrap = luaL_checkudata(L, 1, "TagBase.tag");
-        /* Remove the userdata so the caller has a clean stack with the rest of the arguments*/
-        lua_remove(L, 1);
-    }
-    /* Other wise we should have been called as.. db:write(tagname, data) */
-
-    if(lua_gettop(L) != 1) {
-        luaL_error(L, "Wrong number of arguments passed to tag_write()");
-    }
-
-    data = malloc(tag_handle_size(tag_wrap->h));
+    data = malloc(tag_handle_size(h));
     if(data == NULL) {
         luaL_error(L, "tag_write() unable to allocate data area");
     }
 
-    mask = malloc(tag_handle_size(tag_wrap->h));
+    mask = malloc(tag_handle_size(h));
     if(mask == NULL) {
         free(data);
         luaL_error(L, "tag_write() unable to allocate mask memory");
     }
-    bzero(mask, tag_handle_size(tag_wrap->h));
+    bzero(mask, tag_handle_size(h));
 
-    result = taglua_lua_to_tag(L, tag_wrap, data, mask);
+    result = taglua_lua_to_tag(L, db, h, data, mask);
     if(result) {
         free(data);
         free(mask);
@@ -348,17 +551,15 @@ write_tag(lua_State *L) {
 
     /* This checks the mask to determine which function to use
      * to write the data to the server */
-    /* TODO: Might want to scan through and find the beginning and end of
-     * any changed data and send less through the socket.  */
-    for(n = 0; n < tag_handle_size(tag_wrap->h) && q == 0; n++) {
+    for(n = 0; n < tag_handle_size(h) && q == 0; n++) {
         if( ((unsigned char *)mask)[n] != 0xFF) {
             q = 1;
         }
     }
     if(q) {
-        result = tag_mask_write_handle(tag_wrap->db, tag_wrap->h, data, mask);
+        result = tag_mask_write_handle(db, h, data, mask);
     } else {
-        result = tag_write_handle(tag_wrap->db, tag_wrap->h, data);
+        result = tag_write_handle(db, h, data);
     }
 
     if(result) {
@@ -369,7 +570,69 @@ write_tag(lua_State *L) {
 
     free(data);
     free(mask);
-    return 0;
+}
+
+/* This is called from a tag object, so a tag wrapper object should
+   be the first argument */
+int
+write_tag(lua_State *L) {
+    tag_wrap_t *tag_wrap;
+
+    /* If we are called as tag:write(data) then the first argument should be a userdata tag wrapper */
+    tag_wrap = luaL_checkudata(L, 1, "TagBase.tag");
+    /* Remove the userdata so clean up the stack */
+    lua_remove(L, 1);
+
+    if(lua_gettop(L) != 1) {
+        luaL_error(L, "Wrong number of arguments passed to tag_write()");
+    }
+
+    _write_tag(L, tag_wrap->db, tag_wrap->h);
 
     return 0;
 }
+
+/* This should called */
+int
+db_write_tag(lua_State *L) {
+    tag_db_t **db_ptr;
+    tag_db_t *db;
+    tag_wrap_t *tagw;
+    tag_handle_t *h;
+    char *tagname;
+    int count;
+    int err;
+
+    if(lua_isuserdata(L, 1)) {
+        db_ptr = luaL_checkudata(L, 1, "TagBase.db");
+        db = *db_ptr;
+        /* Remove the userdata so the caller has a clean stack with the rest of the arguments*/
+        lua_remove(L, 1);
+    }
+    if(lua_gettop(L) < 2) {
+        luaL_error(L, "Wrong number of arguments passed to tag_write()");
+    }
+    if(lua_isuserdata(L, 1)) {
+        tagw = luaL_checkudata(L, 1, "TagBase.tag");
+        lua_remove(L, 1);
+        _write_tag(L, tagw->db, tagw->h);
+    } else {
+        tagname = (char *)lua_tostring(L, 1);
+        if(lua_gettop(L) >= 3) {
+            count  = lua_tointeger(L, 2);
+            lua_remove(L, 1);
+            lua_remove(L, 1);
+        } else {
+            count = 0;
+            lua_remove(L, 1);
+        }
+        h = tag_gethandle(db, tagname, count, &err);
+        if(h == NULL) {
+            luaL_error(L, "Unable to get handle for tag %s, count %d", tagname, count);
+        }
+        _write_tag(L, db, h);
+    }
+    return 0;
+}
+
+

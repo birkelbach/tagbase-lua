@@ -137,6 +137,10 @@ _db_index(lua_State *L) {
         lua_pushcfunction(L, add_tag);
     } else  if(strcmp(key, "add_cdt") == 0 ) {
         lua_pushcfunction(L, add_cdt);
+    } else  if(strcmp(key, "read_tag") == 0 ) {
+        lua_pushcfunction(L, db_read_tag);
+    } else  if(strcmp(key, "write_tag") == 0 ) {
+        lua_pushcfunction(L, db_write_tag);
     } else {
         lua_pushnil(L);
     }
