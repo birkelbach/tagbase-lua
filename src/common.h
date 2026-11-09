@@ -32,6 +32,13 @@ extern "C" {
 
 #include <tagbase.h>
 
+typedef struct tag_wrap_t {
+    tag_db_t *db;
+    tag_handle_t *h;
+} tag_wrap_t;
+
+tag_db_t *get_db_from_lua(lua_State *L);
+
 int add_cdt(lua_State *L);
 int read_tag(lua_State *L);
 int write_tag(lua_State *L);

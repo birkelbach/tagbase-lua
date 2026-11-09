@@ -28,54 +28,65 @@
 #include <taglua.h>
 
 
-int
-add_tag(lua_State *L) {
-    const char *str;
-    const char *name;
+/*  Checks if we are being called by a database object by seeing
+    if the first argument is userdata with the db pointer. Otherwise
+    we'll assume that we are being called by a closure and our
+    database object pointer should be the first upvalue. */
+tag_db_t *
+get_db_from_lua(lua_State *L) {
     tag_db_t **db_ptr;
     tag_db_t *db;
-    uint32_t count = 1;
-    int firstarg;
-    int err;
-    tag_type type;
-    tag_t *tag;
-    tag_t **tag_ptr;
 
-    /* If we are being called by a database object then the first
-       argument should be userdata with the db pointer. Depending
-       on what we find we'll set argno to represent the index of
-       the next argument. */
     if(lua_isuserdata(L, 1)) {
         db_ptr = luaL_checkudata(L, 1, "TagBase.db");
         db = *db_ptr;
-        firstarg = 2;
+        /* Remove the userdata so the caller has a clean stack with the rest of the arguments*/
+        lua_remove(L, 1);
     } else {
         db = lua_touserdata(L, lua_upvalueindex(1));
-        firstarg = 1;
     }
     if(db == NULL) {
         luaL_error(L, "Not able to find database");
     }
+    return db;
+}
 
-    name = lua_tostring(L, firstarg);
-    if(lua_type(L, firstarg + 1) == LUA_TSTRING) {
-        str = lua_tostring(L, firstarg + 1);
+
+
+int
+add_tag(lua_State *L) {
+    const char *str;
+    const char *name;
+    tag_db_t *db;
+    uint32_t count = 1;
+    int err;
+    tag_type type;
+    tag_t *tag;
+    tag_wrap_t *tag_wrap;
+
+    db = get_db_from_lua(L);
+
+    name = lua_tostring(L, 1);
+    if(lua_type(L, 2) == LUA_TSTRING) {
+        str = lua_tostring(L, 2);
         type = tag_get_type(db, (char *)str);
     } else {
-        type = lua_tointeger(L, firstarg + 1);
+        type = lua_tointeger(L, 2);
     }
-    if(lua_gettop(L) >= firstarg + 2) {
-        count = lua_tointeger(L, firstarg + 2);
+    if(lua_gettop(L) >= 3) {
+        count = lua_tointeger(L, 3);
     }
     tag = tag_add(db, (char *)name, type, count, 0, &err);
     if(tag == NULL) {
         luaL_error(L, "Unable to add tag error = %d", err);
     }
     if(db != NULL) {
-        tag_ptr = (tag_t **)lua_newuserdata(L, sizeof(tag_t *));
-        luaL_getmetatable(L, "TagBase.tag");
+        tag_wrap = (tag_wrap_t *)lua_newuserdata(L, sizeof(tag_wrap_t *));
+        err = luaL_getmetatable(L, "TagBase.tag");
+        if(err == 0) luaL_error(L, "Cannot find metatable");
         lua_setmetatable(L, -2);
-        *tag_ptr = tag;
+        tag_wrap->db = db;
+        tag_wrap->h = tag_gethandle(db, (char *)name, 0, NULL);
     }
     return 1;
 }
@@ -100,13 +111,21 @@ _tag_index(lua_State *L) {
 
 static int
 _tag_tostring(lua_State *L) {
-    tag_t **tag_ptr;
+    tag_wrap_t *tag_wrap;
 
-    tag_ptr = luaL_checkudata(L, 1, "TagBase.tag");
-    lua_pushfstring(L, "%s", tag_get_name(*tag_ptr));
+    tag_wrap = luaL_checkudata(L, 1, "TagBase.tag");
+    lua_pushfstring(L, "%s", tag_handle_name(tag_wrap->h));
     return 1;
 }
 
+static int
+_collect_tag(lua_State *L) {
+    tag_wrap_t *tag_wrap;
+
+    tag_wrap = luaL_checkudata(L, 1, "TagBase.tag");
+    tag_freehandle(tag_wrap->h);
+    return 0;
+}
 
 static int
 _db_index(lua_State *L) {
@@ -138,6 +157,7 @@ _db_tostring(lua_State *L) {
 const luaL_Reg tag_m [] = {
     {"__index", _tag_index},
     {"__tostring", _tag_tostring},
+    {"__gc", _collect_tag},
     {NULL, NULL}
 };
 
@@ -165,7 +185,7 @@ _new_database(lua_State *L) {
 
 
 /* This array defines the functions that can be exported to a Lua script */
-static const struct luaL_Reg daxlib[] = {
+static const struct luaL_Reg taglib[] = {
     {"new_database", _new_database},
     // {"free", _dax_free},
     // {"cdt_create", _cdt_create},
@@ -226,7 +246,7 @@ _set_constants(lua_State *L) {
 }
 
 /* This is used to setup the system for embedded applications
-   that have alread allocated a tagbase database.  It uses a
+   that have already allocated a tagbase database.  It uses a
    c closure to wrap the database pointer */
 int
 taglua_setup(lua_State *L, tag_db_t *db) {
@@ -237,6 +257,10 @@ taglua_setup(lua_State *L, tag_db_t *db) {
     lua_pushlightuserdata(L, db);
     lua_pushcclosure(L, add_cdt, 1);
     lua_setglobal(L, "cdt_create");
+
+    luaL_newmetatable(L, "TagBase.tag");
+    luaL_setfuncs(L, tag_m, 0);
+    _set_constants(L);
 
     return 0;
 }
@@ -249,8 +273,7 @@ taglua_setup(lua_State *L, tag_db_t *db) {
 /* TODO: Add a table, "tags" to "dax" that would be empty but utilize the
  * metamethods __index and __newindex to read and write the tags */
 int
-luaopen_tag(lua_State *L)
-{
+luaopen_tag(lua_State *L) {
     luaL_newmetatable(L, "TagBase.db");
     luaL_setfuncs(L, db_m, 0);
     luaL_newmetatable(L, "TagBase.tag");
@@ -258,7 +281,7 @@ luaopen_tag(lua_State *L)
     _set_constants(L);
  //   _set_attr_constants(L);
 
-    luaL_newlib(L, daxlib);
+    luaL_newlib(L, taglib);
 
     return 1;
 }

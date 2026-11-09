@@ -20,16 +20,6 @@
 #include <tagbase.h>
 
 
-/* This is just a convenience since I needs to pass multiple pieces
- * of data back from the cdt_iter callback. */
-// struct iter_udata {
-//     lua_State *L;
-//     void *data;
-//     void *mask;
-//     int error;
-// };
-
-
 // /* This function figures out what type of data the tag is and translates
 //  * buff appropriately and pushes the value onto the lua stack */
 // static inline void
@@ -340,63 +330,6 @@
 
 // /* Here begin the tag writing functions.  */
 
-// /* Takes the Lua value at the top of the stack, converts it and places it
-//  * in the proper place in data.  The mask is set as well.  */
-// static inline void
-// _write_from_stack(lua_State *L, unsigned int type, void *data, void *mask, int index) {
-//     lua_Integer x;
-
-//     assert(mask != NULL);
-//     switch (type) {
-//         case DAX_BYTE:
-//             x = lua_tointeger(L, -1) % 256;
-//             ((dax_byte *)data)[index] = x;
-//             ((dax_byte *)mask)[index] = 0xFF;
-//             break;
-//         case DAX_SINT:
-//         case DAX_CHAR:
-//             x = lua_tointeger(L, -1) % 256;
-//             ((dax_sint *)data)[index] = x;
-//             ((dax_sint *)mask)[index] = 0xFF;
-//             break;
-//         case DAX_WORD:
-//         case DAX_UINT:
-//             ((dax_uint *)data)[index] = lua_tonumber(L, -1);
-//             ((dax_uint *)mask)[index] = 0xFFFF;
-//             break;
-//         case DAX_INT:
-//             ((dax_int *)data)[index] = lua_tonumber(L, -1);
-//             ((dax_int *)mask)[index] = 0xFFFF;
-//             break;
-//         case DAX_DWORD:
-//         case DAX_UDINT:
-//         case DAX_TIME:
-//             ((dax_udint *)data)[index] = lua_tonumber(L, -1);
-//             ((dax_udint *)mask)[index] = 0xFFFFFFFF;
-//             break;
-//         case DAX_DINT:
-//             ((dax_dint *)data)[index] = lua_tonumber(L, -1);
-//             ((dax_dint *)mask)[index] = 0xFFFFFFFF;
-//             break;
-//         case DAX_REAL:
-//             ((dax_real *)data)[index] = (dax_real)lua_tonumber(L, -1);
-//             ((uint32_t *)mask)[index] = 0xFFFFFFFF;
-//             break;
-//         case DAX_LWORD:
-//         case DAX_ULINT:
-//             ((dax_ulint *)data)[index] = lua_tonumber(L, -1);
-//             ((dax_ulint *)mask)[index] = DAX_64_ONES;
-//             break;
-//         case DAX_LINT:
-//             ((dax_lint *)data)[index] = lua_tonumber(L, -1);
-//             ((dax_lint *)mask)[index] = DAX_64_ONES;
-//             break;
-//         case DAX_LREAL:
-//             ((dax_lreal *)data)[index] = lua_tonumber(L, -1);
-//             ((uint64_t *)mask)[index] = DAX_64_ONES;
-//             break;
-//     }
-// }
 
 
 // /* This function reads the variable from the top of the Lua stack
@@ -456,78 +389,6 @@
 //     return 0;
 // }
 
-// /* This is the recursive callback function that is passed to
-//  * dax_cdt_iter() to handle the compound data types.  If the
-//  * type has nested cdt's then this function will call itself */
-// static void
-// _write_callback(cdt_iter member, void *udata) {
-//     struct iter_udata newdata;
-
-//     lua_State *L = ((struct iter_udata *)udata)->L;
-//     unsigned char *data = ((struct iter_udata *)udata)->data;
-//     unsigned char *mask = ((struct iter_udata *)udata)->mask;
-//     int offset, n, result = 0;
-
-//     if(IS_CUSTOM(member.type)) {
-//         newdata.L = L;
-//         newdata.error = 0;
-//         lua_pushstring(L, member.name);
-//         lua_rawget(L, -2);
-//         if(member.count > 1) {
-//             for(n = 0;n < member.count; n++) {
-//                 offset = member.byte + (n * dax_get_typesize(ds, member.type));
-//                 newdata.data = (char *)data + offset;
-//                 newdata.mask = (char *)mask + offset;
-//                 if( ! lua_istable(L, -1) ) {
-//                     lua_pushfstring(L, "Table needed to set - %s", member.name);
-//                     ((struct iter_udata *)udata)->error = -1;
-//                     return;
-//                 }
-//                 lua_rawgeti(L, -1, n+1);
-//                 if(! lua_isnil(L, -1)) {
-//                     if( ! lua_istable(L, -1) ) {
-//                         lua_pop(L, 1);
-//                         lua_pushfstring(L, "Table needed to set - %s", member.name);
-//                         ((struct iter_udata *)udata)->error = -1;
-//                         return;
-//                     }
-//                     dax_cdt_iter(ds, member.type, &newdata , _write_callback);
-//                 }
-//                 lua_pop(L, 1);
-//                 if(newdata.error) {
-//                     ((struct iter_udata *)udata)->error = newdata.error;
-//                     return;
-//                 }
-//             }
-//         } else {
-//             newdata.data = (char *)data + member.byte;
-//             newdata.mask = (char *)mask + member.byte;
-//             if(! lua_isnil(L, -1)) {
-//                 if( ! lua_istable(L, -1) ) {
-//                     lua_pushfstring(L, "Table needed to set - %s", member.name);
-//                     ((struct iter_udata *)udata)->error = -1;
-//                     return;
-//                 }
-//                 dax_cdt_iter(ds, member.type, &newdata, _write_callback);
-//             }
-//             if(newdata.error) {
-//                 ((struct iter_udata *)udata)->error = newdata.error;
-//                 return;
-//             }
-//         }
-//         lua_pop(L, 1);
-//     } else {
-//         lua_pushstring(L, member.name);
-//         lua_rawget(L, -2);
-//         if(! lua_isnil(L, -1)) {
-//             result = _pop_base_datatype(L, member, data + member.byte, mask + member.byte);
-//         }
-//         lua_pop(L, 1);
-//     }
-//     if(result) {
-//         ((struct iter_udata *)udata)->error = result;
-//     }
-// }
 
 // /* Main function that takes the tag on the top of the given Lua stack
 //  * and converts it to a *data area and a *mask area that can be written
@@ -706,201 +567,7 @@
 // }
 
 
-// /* This function reads the variable from the top of the Lua stack
-//    and sends it to the opendax tag given by *tagname */
-// int
-// _pop_base_datatype(lua_State *L, cdt_iter tag, void *data, void *mask) {
-//     int n, bit;
-//     size_t len;
-//     const char *s;
 
-//     if(tag.count > 1) { /* The tag is an array */
-//         if(lua_type(L, -1) == LUA_TSTRING) {
-//             s = lua_tolstring(L, -1, &len);
-//             memcpy(data, s, tag.count<len ? tag.count : len);
-//             memset(mask, 0xFF, tag.count); /* Change it all */
-//         } else {
-//             /* Check that the second parameter is a table */
-//             if( ! lua_istable(L, -1) ) {
-//                 lua_pushfstring(L, "Table needed to set tag");
-//                 return -1;
-//             }
-//             /* We're just searching for indexes in the table.  Anything
-//              * other than numerical indexes in the table don't count */
-//             for(n = 0; n < tag.count; n++) {
-//                 lua_rawgeti(L, -1, n + 1);
-//                 if(! lua_isnil(L, -1)) {
-//                     if(tag.type == DAX_BOOL) {
-//                         /* Handle the boolean */
-//                         bit = n + tag.bit;
-//                         if(lua_toboolean(L, -1)) {
-//                             ((uint8_t *)data)[bit/8] |= (1 << (bit % 8));
-//                         } else {  /* If the bit in the buffer is not set */
-//                             ((uint8_t *)data)[bit/8] &= ~(1 << (bit % 8));
-//                         }
-//                         ((uint8_t *)mask)[bit/8] |= (1 << (bit % 8));
-//                     } else {
-//                         /* Handle the non-boolean */
-//                         _write_from_stack(L, tag.type, data, mask, n);
-//                     }
-//                 }
-//                 lua_pop(L, 1);
-//             }
-//         }
-//     } else { /* Retrieved tag is a single point */
-//         if(tag.type == DAX_BOOL) {
-//             bit = tag.bit;
-//             if(lua_toboolean(L, -1)) {
-//                 ((uint8_t *)data)[bit/8] |= (1 << (bit % 8));
-//             } else {  /* If the bit in the buffer is not set */
-//                 ((uint8_t *)data)[bit/8] &= ~(1 << (bit % 8));
-//             }
-//             ((uint8_t *)mask)[bit/8] |= (1 << (bit % 8));
-//         } else {
-//             _write_from_stack(L, tag.type, data, mask, 0);
-//         }
-//     }
-//     return 0;
-// }
-
-// /* This is the recursive callback function that is passed to
-//  * dax_cdt_iter() to handle the compound data types.  If the
-//  * type has nested cdt's then this function will call itself */
-// static void
-// _write_callback(cdt_iter member, void *udata) {
-//     struct iter_udata newdata;
-
-//     lua_State *L = ((struct iter_udata *)udata)->L;
-//     unsigned char *data = ((struct iter_udata *)udata)->data;
-//     unsigned char *mask = ((struct iter_udata *)udata)->mask;
-//     int offset, n, result = 0;
-
-//     if(IS_CUSTOM(member.type)) {
-//         newdata.L = L;
-//         newdata.error = 0;
-//         lua_pushstring(L, member.name);
-//         lua_rawget(L, -2);
-//         if(member.count > 1) {
-//             for(n = 0;n < member.count; n++) {
-//                 offset = member.byte + (n * dax_get_typesize(ds, member.type));
-//                 newdata.data = (char *)data + offset;
-//                 newdata.mask = (char *)mask + offset;
-//                 if( ! lua_istable(L, -1) ) {
-//                     lua_pushfstring(L, "Table needed to set - %s", member.name);
-//                     ((struct iter_udata *)udata)->error = -1;
-//                     return;
-//                 }
-//                 lua_rawgeti(L, -1, n+1);
-//                 if(! lua_isnil(L, -1)) {
-//                     if( ! lua_istable(L, -1) ) {
-//                         lua_pop(L, 1);
-//                         lua_pushfstring(L, "Table needed to set - %s", member.name);
-//                         ((struct iter_udata *)udata)->error = -1;
-//                         return;
-//                     }
-//                     dax_cdt_iter(ds, member.type, &newdata , _write_callback);
-//                 }
-//                 lua_pop(L, 1);
-//                 if(newdata.error) {
-//                     ((struct iter_udata *)udata)->error = newdata.error;
-//                     return;
-//                 }
-//             }
-//         } else {
-//             newdata.data = (char *)data + member.byte;
-//             newdata.mask = (char *)mask + member.byte;
-//             if(! lua_isnil(L, -1)) {
-//                 if( ! lua_istable(L, -1) ) {
-//                     lua_pushfstring(L, "Table needed to set - %s", member.name);
-//                     ((struct iter_udata *)udata)->error = -1;
-//                     return;
-//                 }
-//                 dax_cdt_iter(ds, member.type, &newdata, _write_callback);
-//             }
-//             if(newdata.error) {
-//                 ((struct iter_udata *)udata)->error = newdata.error;
-//                 return;
-//             }
-//         }
-//         lua_pop(L, 1);
-//     } else {
-//         lua_pushstring(L, member.name);
-//         lua_rawget(L, -2);
-//         if(! lua_isnil(L, -1)) {
-//             result = _pop_base_datatype(L, member, data + member.byte, mask + member.byte);
-//         }
-//         lua_pop(L, 1);
-//     }
-//     if(result) {
-//         ((struct iter_udata *)udata)->error = result;
-//     }
-// }
-
-// /* Main function that takes the tag on the top of the given Lua stack
-//  * and converts it to a *data area and a *mask area that can be written
-//  * to the tag server.  data and mask should be allocated and be large
-//  * enough to hold the entire tag. */
-// /* This function takes care of the top level of the tag.  If the tag
-//  * is a simple base datatype tag then the _pop_base_datatype() function
-//  * is called directly and write is complete.  If the tag is a compound
-//  * datatype then the top level is taken care of and then it's turned
-//  * over to the recursive write_callback() function through the
-//  * cdt iterator. */
-// int
-// taglua_lua_to_tag(lua_State *L, tag_handle h, void* data, void *mask) {
-//     cdt_iter tag;
-//     struct iter_udata udata;
-//     int n, offset;
-
-//     if(IS_CUSTOM(h.type)) {
-//         udata.L = L;
-//         udata.error = 0;
-//         if(h.count > 1) {
-//             for(n = 0; n < h.count; n++) {
-//                 offset = n * dax_get_typesize(ds, h.type);
-//                 udata.data = (char *)data + offset;
-//                 udata.mask = (char *)mask + offset;
-//                 if( ! lua_istable(L, -1) ) {
-//                     lua_pushfstring(L, "Table needed to set Tag");
-//                     return -1;
-//                 }
-//                 lua_rawgeti(L, -1, n+1);
-//                 if(! lua_isnil(L, -1)) {
-//                     if( ! lua_istable(L, -1) ) {
-//                         lua_pop(L, 1);
-//                         lua_pushstring(L, "Table needed to set tag");
-//                         return -1;
-//                     }
-//                     dax_cdt_iter(ds, h.type, &udata , _write_callback);
-//                 }
-//                 lua_pop(L, 1);
-//                 if(udata.error) {
-//                     return udata.error;
-//                 }
-//             }
-//         } else { /* Only one CDT */
-//             udata.data = data;
-//             udata.mask = mask;
-//             if(! lua_isnil(L, -1)) {
-//                 if( ! lua_istable(L, -1) ) {
-//                     lua_pushstring(L, "Table needed to set Tag");
-//                     return -1;
-//                 }
-//                 dax_cdt_iter(ds, h.type, &udata, _write_callback);
-//             }
-//             if(udata.error) {
-//                 return udata.error;
-//             }
-//         }
-//     } else { /* Base data type */
-//         tag.count = h.count;
-//         tag.type = h.type;
-//         tag.byte = 0;
-//         tag.bit = 0;
-//         return _pop_base_datatype(L, tag, data, mask);
-//     }
-//     return 0;
-// }
 
 
 /* Wrapper function for the cdt creation functions */
@@ -915,33 +582,17 @@
 int
 add_cdt(lua_State *L) {
     int count, n = 1, result;
-    tag_db_t **db_ptr;
     tag_db_t *db;
     cdt_t *cdt;
     tag_type type;
     char *name, *typename, *cdt_name;
-    int firstarg;
 
-    /* If we are being called by a database object then the first
-       argument should be userdata with the db pointer. Depending
-       on what we find we'll set argno to represent the index of
-       the next argument. */
-    if(lua_isuserdata(L, 1)) {
-        db_ptr = luaL_checkudata(L, 1, "TagBase.db");
-        db = *db_ptr;
-        firstarg = 2;
-    } else {
-        db = lua_touserdata(L, lua_upvalueindex(1));
-        firstarg = 1;
-    }
-    if(db == NULL) {
-        luaL_error(L, "Not able to find database");
-    }
+    db = get_db_from_lua(L);
 
-    if(lua_gettop(L) != firstarg + 1) {
+    if(lua_gettop(L) != 2) {
         luaL_error(L, "Wrong number of arguments to add_cdt()");
     }
-    cdt_name = (char *)lua_tostring(L, firstarg);
+    cdt_name = (char *)lua_tostring(L, 1);
     cdt = tag_cdt_new(cdt_name, &result);
     if(cdt == NULL) {
         luaL_error(L, "Unable to create datatype.  Error = %d", result);
@@ -951,24 +602,24 @@ add_cdt(lua_State *L) {
         luaL_error(L, "Unable to create datatype %s", lua_tostring(L, 1));
     }
 
-    if(! lua_istable(L, firstarg + 1) ) {
+    if(! lua_istable(L, 2) ) {
         luaL_error(L, "Should pass a table to add_cdt()");
     }
 
     while(1) {
         /* Get the table from the argument */
-        lua_rawgeti(L, firstarg+1, n++);
+        lua_rawgeti(L, 2, n++);
         if(lua_isnil(L, -1)) break;
-        lua_rawgeti(L, firstarg+2, 1);
+        lua_rawgeti(L, 3, 1);
         name = (char *)lua_tostring(L, -1);
-        lua_rawgeti(L, firstarg+2, 2);
+        lua_rawgeti(L, 3, 2);
         if(lua_isstring(L, -1)) {
             typename = (char *)lua_tostring(L, -1);
             type = tag_get_type(db, typename);
         } else {
             type = lua_tointeger(L, -1);
         }
-        lua_rawgeti(L, firstarg+2, 3);
+        lua_rawgeti(L, 3, 3);
         count = lua_tointeger(L, -1);
         lua_pop(L, 4);
 
@@ -988,51 +639,6 @@ add_cdt(lua_State *L) {
 }
 
 
-
-/* Adds a tag to the dax tagbase.  Three arguments...
-    First - tagname
-    Second - tag type
-    Third - count
-    Returns the handle on success
-    Raises an error on failure
-*/
-// static int
-// _tag_add(lua_State *L)
-// {
-//     int result, count;
-//     uint32_t attr = 0;
-//     tag_type type;
-//     tag_handle *h;
-
-//     if(ds == NULL) {
-//         luaL_error(L, "OpenDAX is not initialized");
-//     }
-//     if(lua_gettop(L) < 2 || lua_gettop(L) > 4) {
-//         luaL_error(L, "wrong number of arguments to tag_add()");
-//     }
-//     if(lua_gettop(L) == 2) { /* Count is missing */
-//         count = 1;
-//     } else {
-//         count = lua_tointeger(L, 3);
-//     }
-//     if(lua_gettop(L) == 4) { /* Attributes included */
-//         attr = lua_tointeger(L, 4);
-//     }
-//     if(lua_isnumber(L, 2)) {
-//         type = lua_tointeger(L, 2);
-//     } else {
-//         type = dax_string_to_type(ds, (char *)lua_tostring(L, 2));
-//         if(type == 0) {
-//             luaL_error(L, "Can't get type '%s'", (char *)lua_tostring(L, 2));
-//         }
-//     }
-//     h = (tag_handle *)lua_newuserdata(L, sizeof(tag_handle));
-//     luaL_getmetatable(L, "OpenDAX.handle");
-//     lua_setmetatable(L, -2);
-//     result = dax_tag_add(ds, h, (char *)lua_tostring(L,1), type, count, attr);
-//     if(result) luaL_error(L, "Unable to add tag '%s'", (char *)lua_tostring(L,1));
-//     return 1;
-// }
 
 // /* Wrapper for the two tag retrieving functions */
 // static int
