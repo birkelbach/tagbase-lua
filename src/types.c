@@ -90,29 +90,6 @@ add_cdt(lua_State *L) {
 
 
 
-// /* Wrapper for the two tag retrieving functions */
-// static int
-// _tag_get(lua_State *L)
-// {
-//     int result;
-//     dax_tag tag;
-
-//     if(ds == NULL) {
-//         luaL_error(L, "OpeOnDAX is not initialized");
-//     }
-//     if(lua_isnumber(L, 1)) {
-//         result = dax_tag_byindex(ds, &tag, (tag_index)lua_tointeger(L, 1));
-//     } else {
-//         result = dax_tag_byname(ds, &tag, (char *)lua_tostring(L, 1));
-//     }
-//     if(result != 0) {
-//         luaL_error(L, "Can't get tag '%s'", (char *)lua_tostring(L, 2));
-//     }
-//     lua_pushstring(L, tag.name);
-//     lua_pushstring(L, dax_type_to_string(ds, tag.type));
-//     lua_pushinteger(L, tag.count);
-//     return 3;
-// }
 
 // /* Wrapper for the two tag retrieving functions */
 // static int

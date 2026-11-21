@@ -37,8 +37,7 @@ struct iter_udata {
 /* This function figures out what type of data the tag is and translates
  * buff appropriately and pushes the value onto the lua stack */
 static inline void
-_read_to_stack(lua_State *L, tag_type type, void *buff)
-{
+_read_to_stack(lua_State *L, tag_type type, void *buff) {
     switch (type) {
         /* Each number has to be cast to the right datatype then dereferenced
            and then cast to double for pushing into the Lua stack */
@@ -210,8 +209,7 @@ _pop_base_datatype(lua_State *L, cdt_iter_t tag, void *data, void *mask) {
  * there should be a table at the top of the stack that represents the
  * contents of the member given by 'member' */
 static void
-_push_base_datatype(lua_State *L, cdt_iter_t tag, void *data)
-{
+_push_base_datatype(lua_State *L, cdt_iter_t tag, void *data) {
     int n, bit;
 
     /* We have to treat Booleans differently */
@@ -508,14 +506,48 @@ read_tag(lua_State *L) {
     }
     /* Other wise we should have been called as.. db:read(tagname, count) */
 
-    if(lua_gettop(L) < 1 || lua_gettop(L) > 2) {
-        luaL_error(L, "Wrong number of arguments passed to tag_read()");
-    }
     _read_tag(L, tag_wrap->db, tag_wrap->h);
     return 1;
 }
 
 int db_read_tag(lua_State *L) {
+    tag_db_t **db_ptr;
+    tag_db_t *db;
+    tag_wrap_t *tagw;
+    tag_handle_t *h;
+    char *tagname;
+    int count;
+    int err;
+
+    if(lua_isuserdata(L, 1)) {
+        db_ptr = luaL_checkudata(L, 1, "TagBase.db");
+        db = *db_ptr;
+        /* Remove the userdata so the caller has a clean stack with the rest of the arguments*/
+        lua_remove(L, 1);
+    }
+    if(lua_gettop(L) < 1) {
+        luaL_error(L, "Wrong number of arguments passed to tag_write()");
+    }
+    if(lua_isuserdata(L, 1)) {
+        tagw = luaL_checkudata(L, 1, "TagBase.tag");
+        lua_remove(L, 1);
+        _read_tag(L, tagw->db, tagw->h);
+    } else {
+        tagname = (char *)lua_tostring(L, 1);
+        if(lua_gettop(L) >= 3) {
+            count  = lua_tointeger(L, 2);
+            lua_remove(L, 1);
+            lua_remove(L, 1);
+        } else {
+            count = 0;
+            lua_remove(L, 1);
+        }
+        h = tag_gethandle(db, tagname, count, &err);
+        if(h == NULL) {
+            luaL_error(L, "Unable to get handle for tag %s, count %d", tagname, count);
+        }
+        _read_tag(L, db, h);
+    }
     return 0;
 }
 
@@ -592,7 +624,7 @@ write_tag(lua_State *L) {
     return 0;
 }
 
-/* This should called */
+/* This should called with the db as the first argument */
 int
 db_write_tag(lua_State *L) {
     tag_db_t **db_ptr;
@@ -634,5 +666,3 @@ db_write_tag(lua_State *L) {
     }
     return 0;
 }
-
-

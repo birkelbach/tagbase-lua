@@ -92,6 +92,35 @@ add_tag(lua_State *L) {
 }
 
 
+/* Wrapper for the two tag retrieving functions */
+int
+get_tag(lua_State *L) {
+    tag_db_t *db;
+    tag_wrap_t *tag_wrap;
+    int err;
+    char *name;
+    int count;
+
+    db = get_db_from_lua(L);
+
+    name = (char *)lua_tostring(L, 1);
+    if(lua_gettop(L) >= 2) {
+        count = lua_tointeger(L, 2);
+    } else {
+        count = 0;
+    }
+
+    tag_wrap = (tag_wrap_t *)lua_newuserdata(L, sizeof(tag_wrap_t *));
+    err = luaL_getmetatable(L, "TagBase.tag");
+    if(err == 0) luaL_error(L, "Cannot find metatable");
+    lua_setmetatable(L, -2);
+    tag_wrap->db = db;
+    tag_wrap->h = tag_gethandle(db, (char *)name, count, NULL);
+
+    return 1;
+}
+
+
 static int
 _tag_index(lua_State *L) {
     const char *key;
@@ -259,6 +288,10 @@ taglua_setup(lua_State *L, tag_db_t *db) {
     lua_setglobal(L, "add_tag");
 
     lua_pushlightuserdata(L, db);
+    lua_pushcclosure(L, get_tag, 1);
+    lua_setglobal(L, "get_tag");
+
+    lua_pushlightuserdata(L, db);
     lua_pushcclosure(L, add_cdt, 1);
     lua_setglobal(L, "cdt_create");
 
@@ -270,12 +303,10 @@ taglua_setup(lua_State *L, tag_db_t *db) {
 }
 
 /* This registers all of the functions that are defined in the above array
- * to the Lua script given by L.  It places them in a table named 'dax' and
+ * to the Lua script given by L.  It places them in a table  and
  * leaves this table on the top of the stack.  This is the function that you
  * would pass to the 'package.loadlib()' function in the Lua script.
  * C program modules should probably use daxlua_register_function(). */
-/* TODO: Add a table, "tags" to "dax" that would be empty but utilize the
- * metamethods __index and __newindex to read and write the tags */
 int
 luaopen_tag(lua_State *L) {
     luaL_newmetatable(L, "TagBase.db");
