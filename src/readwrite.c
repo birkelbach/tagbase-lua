@@ -474,6 +474,9 @@ _read_tag(lua_State *L, tag_db_t *db, tag_handle_t *h) {
     int result;
     void *data;
 
+    if(h == NULL || db == NULL) {
+        luaL_error(L, "Bad argument to tag_read()");
+    }
     data = malloc(tag_handle_size(h));
     if(data == NULL) {
         luaL_error(L, "tag_read() unable to allocate data area");
@@ -497,15 +500,10 @@ int
 read_tag(lua_State *L) {
     tag_wrap_t *tag_wrap;
 
-    DF("Tag Read");
     /* If we are called as tag:read() then the first argument should be a userdata tag wrapper */
-    if(lua_isuserdata(L, 1)) {
-        tag_wrap = luaL_checkudata(L, 1, "TagBase.tag");
-        /* Remove the userdata so the caller has a clean stack with the rest of the arguments*/
-        lua_remove(L, 1);
-    }
-    /* Other wise we should have been called as.. db:read(tagname, count) */
-
+    tag_wrap = luaL_checkudata(L, 1, "TagBase.tag");
+    /* Remove the userdata so the caller has a clean stack with the rest of the arguments*/
+    lua_remove(L, 1);
     _read_tag(L, tag_wrap->db, tag_wrap->h);
     return 1;
 }
@@ -562,6 +560,9 @@ _write_tag(lua_State *L, tag_db_t *db, tag_handle_t *h) {
     int result, n;
     char q = 0;
 
+    if(h == NULL || db == NULL) {
+        luaL_error(L, "Bad argument to tag_write()");
+    }
     data = malloc(tag_handle_size(h));
     if(data == NULL) {
         luaL_error(L, "tag_write() unable to allocate data area");

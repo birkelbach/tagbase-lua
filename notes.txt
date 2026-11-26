@@ -1,0 +1,54 @@
+Usage...
+
+[Lua Package]
+
+tag = require("tag")
+db = tag:new_database()
+
+t = db:add_tag("dopey", INT)
+t = db:add_tag("dopey", INT, 4)
+?t = add_tag(db, "dopey", INT)
+?t = add_tag(db, "dopey", INT, 4)
+
+t = db:get_tag("dopey")
+t = db:get_tag("dopey[1]", 2)
+?t = tag:get_tag(db, "dopey")
+?t = tag:get_tag(db, "dopey[1]", 2)
+
+t:read()
+t:write(123)
+t:write({123, 321})
+
+db:read(t)
+db:read("dopey")
+db:read("dopey", 2)
+db:read("dopey[0]")
+
+db:write(t, 123)
+db:write(t, {123,321})
+db:write("dopey", 123)
+db:write("dopey", {123,321})
+
+
+[Embedded]
+-- Here the database would already be embedded in the intepreter
+
+t = add_tag("dopey", INT)
+t = add_tag("dopey", INT, 4)
+
+t = tag_get("dopey")
+t = tag_get("dopey[1]", 2)
+
+t:read()
+t:write(123)
+t:write({123, 321})
+
+tag_read(t)
+tag_read("dopey")
+tag_read("dopey", 2)
+tag_read("dopey[0]")
+
+tag_write(t, 123)
+tag_write(t, {123,321})
+tag_write("dopey", 123)
+tag_write("dopey", {123,321})

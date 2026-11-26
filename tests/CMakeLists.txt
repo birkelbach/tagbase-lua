@@ -25,13 +25,14 @@ add_definitions(-DTESTING) # Compiles some testing code into the library */
 
 
 set(test_list basic_test
-   )
+              int_array_test
+              bool_array_test
+    )
 
 foreach(test IN LISTS test_list)
     add_executable(${test}  ${test}.c)
     target_link_libraries(${test} tagbase)
     target_link_libraries(${test} taglua)
     add_test(${test} ${test})
-  set_tests_properties(${test} PROPERTIES TIMEOUT 5)
+    set_tests_properties(${test} PROPERTIES TIMEOUT 5)
 endforeach()
-

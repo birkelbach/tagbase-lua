@@ -26,6 +26,9 @@ extern "C" {
 #endif
 
 #include <tagbase.h>
+#include <lua.h>
+#include <lauxlib.h>
+#include <lualib.h>
 
 int taglua_setup(lua_State *L, tag_db_t *db);
 int luaopen_taglualib (lua_State *L);
