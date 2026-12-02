@@ -509,7 +509,6 @@ read_tag(lua_State *L) {
 }
 
 int db_read_tag(lua_State *L) {
-    tag_db_t **db_ptr;
     tag_db_t *db;
     tag_wrap_t *tagw;
     tag_handle_t *h;
@@ -517,12 +516,8 @@ int db_read_tag(lua_State *L) {
     int count;
     int err;
 
-    if(lua_isuserdata(L, 1)) {
-        db_ptr = luaL_checkudata(L, 1, "TagBase.db");
-        db = *db_ptr;
-        /* Remove the userdata so the caller has a clean stack with the rest of the arguments*/
-        lua_remove(L, 1);
-    }
+    db = get_db_from_lua(L);
+
     if(lua_gettop(L) < 1) {
         luaL_error(L, "Wrong number of arguments passed to tag_write()");
     }
@@ -546,7 +541,7 @@ int db_read_tag(lua_State *L) {
         }
         _read_tag(L, db, h);
     }
-    return 0;
+    return 1;
 }
 
 
@@ -628,7 +623,6 @@ write_tag(lua_State *L) {
 /* This should called with the db as the first argument */
 int
 db_write_tag(lua_State *L) {
-    tag_db_t **db_ptr;
     tag_db_t *db;
     tag_wrap_t *tagw;
     tag_handle_t *h;
@@ -636,12 +630,8 @@ db_write_tag(lua_State *L) {
     int count;
     int err;
 
-    if(lua_isuserdata(L, 1)) {
-        db_ptr = luaL_checkudata(L, 1, "TagBase.db");
-        db = *db_ptr;
-        /* Remove the userdata so the caller has a clean stack with the rest of the arguments*/
-        lua_remove(L, 1);
-    }
+    db = get_db_from_lua(L);
+
     if(lua_gettop(L) < 2) {
         luaL_error(L, "Wrong number of arguments passed to tag_write()");
     }

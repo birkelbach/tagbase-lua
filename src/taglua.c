@@ -116,6 +116,9 @@ get_tag(lua_State *L) {
     lua_setmetatable(L, -2);
     tag_wrap->db = db;
     tag_wrap->h = tag_gethandle(db, (char *)name, count, NULL);
+    if(tag_wrap->h == NULL) {
+        luaL_error(L, "Unable to find tag %s", name);
+    }
 
     return 1;
 }
@@ -222,24 +225,6 @@ _new_database(lua_State *L) {
 /* This array defines the functions that can be exported to a Lua script */
 static const struct luaL_Reg taglib[] = {
     {"new_database", _new_database},
-    // {"free", _dax_free},
-    // {"cdt_create", _cdt_create},
-    // {"tag_add", _tag_add},
-    // {"tag_get", _tag_get},
-    // {"tag_handle", _tag_handle},
-    // {"tag_read", _tag_read},
-    // {"read", _tag_read},
-    // {"tag_write", _tag_write},
-    // {"write", _tag_write},
-    // {"tag_del", _tag_del},
-    // {"event_add", _event_add},
-    // {"event_del", _event_del},
-    // {"event_wait", _event_wait},
-    // {"event_poll", _event_poll},
-    // {"override_add", _override_add},
-    // {"override_set", _override_set},
-    // {"override_clr",_override_clr},
-    // {"override_del",_override_del},
     {NULL, NULL}  /* sentinel */
 };
 
@@ -295,7 +280,15 @@ taglua_setup(lua_State *L, tag_db_t *db) {
 
     lua_pushlightuserdata(L, db);
     lua_pushcclosure(L, add_cdt, 1);
-    lua_setglobal(L, "cdt_create");
+    lua_setglobal(L, "create_cdt");
+
+    lua_pushlightuserdata(L, db);
+    lua_pushcclosure(L, db_read_tag, 1);
+    lua_setglobal(L, "read_tag");
+
+    lua_pushlightuserdata(L, db);
+    lua_pushcclosure(L, db_write_tag, 1);
+    lua_setglobal(L, "write_tag");
 
     luaL_newmetatable(L, "TagBase.tag");
     luaL_setfuncs(L, tag_m, 0);
